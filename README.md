@@ -62,14 +62,16 @@ mkdir ../my-agent && cd ../my-agent
 npm init -y
 npm install ../agentrec/rabuno-agentrec-*.tgz
 npx agentrec init
-npx agentrec record -- node --input-type=module -e "
-  import { createRecorder } from '@rabuno/agentrec';
-  const r = createRecorder();
-  r.startRun({ q: 'hello' });
-  r.recordToolCall('lookup', { key: 'greeting' });
-  r.recordToolResult('lookup', { value: 'world' });
-  await r.finishRun({ answer: 'world' });
-"
+cat > agent.mjs <<'EOF'
+import { createRecorder } from '@rabuno/agentrec';
+
+const r = createRecorder();
+r.startRun({ q: 'hello' });
+r.recordToolCall('lookup', { key: 'greeting' });
+r.recordToolResult('lookup', { value: 'world' });
+await r.finishRun({ answer: 'world' });
+EOF
+npx agentrec record -- node agent.mjs
 npx agentrec show "$(npx agentrec latest)"
 ```
 
