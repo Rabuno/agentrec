@@ -1,6 +1,5 @@
 # agentrec
 
-[![npm version](https://img.shields.io/npm/v/@rabuno/agentrec?style=flat-square)](https://www.npmjs.com/package/@rabuno/agentrec)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
 [![CI](https://img.shields.io/github/actions/workflow/status/Rabuno/agentrec/ci.yml?style=flat-square)](https://github.com/Rabuno/agentrec/actions)
 [![CodeQL](https://github.com/Rabuno/agentrec/actions/workflows/github-code-scanning/codeql/badge.svg)](https://github.com/Rabuno/agentrec/security/code-scanning)
@@ -8,6 +7,8 @@
 > Ship AI agents with a black box recorder: local traces, replayable outputs, HTML reports, and CI regression checks.
 
 `agentrec` is a local-first CLI and TypeScript SDK for recording AI agent runs. It captures prompts, tool calls, model responses, errors, timings, metadata, and final outputs as portable JSON traces you can inspect, replay, diff, and share as self-contained HTML.
+
+The package is not on npm yet: install it from source (see [Quickstart](#quickstart)).
 
 No SaaS. No account. No vendor lock-in. Traces stay on disk in your repo or CI artifacts.
 
@@ -37,26 +38,47 @@ Production AI agents are opaque. When an agent breaks in production, you need mo
 
 ## Quickstart
 
-### Try it in one command
+### Install from source
+
+`@rabuno/agentrec` is not on npm yet. Build the tarball from a clone (Node.js 20 or newer):
 
 ```bash
-npx @rabuno/agentrec init
-npx @rabuno/agentrec record -- npx tsx -e "
-  const {createRecorder} = require('agentrec');
-  const r = createRecorder();
-  r.startRun({q: 'hello'});
-  r.recordToolCall('lookup', {key: 'greeting'});
-  r.recordToolResult('lookup', {value: 'world'});
-  r.finishRun({answer: 'world'});
-"
-TRACE=$(npx @rabuno/agentrec latest)
-npx @rabuno/agentrec show "$TRACE"
+git clone https://github.com/Rabuno/agentrec.git
+cd agentrec
 ```
+
+```bash
+npm ci
+npm run build
+npm pack
+```
+
+### Record your first trace
+
+From the `agentrec` clone, create a project next to it and install the tarball there:
+
+```bash
+mkdir ../my-agent && cd ../my-agent
+npm init -y
+npm install ../agentrec/rabuno-agentrec-*.tgz
+npx agentrec init
+npx agentrec record -- node --input-type=module -e "
+  import { createRecorder } from '@rabuno/agentrec';
+  const r = createRecorder();
+  r.startRun({ q: 'hello' });
+  r.recordToolCall('lookup', { key: 'greeting' });
+  r.recordToolResult('lookup', { value: 'world' });
+  await r.finishRun({ answer: 'world' });
+"
+npx agentrec show "$(npx agentrec latest)"
+```
+
+Run `npx agentrec` only inside a project where the tarball is installed: anywhere else npm would fetch an unrelated package named `agentrec`.
 
 ### SDK usage
 
 ```ts
-import { createRecorder } from 'agentrec';
+import { createRecorder } from '@rabuno/agentrec';
 
 const recorder = createRecorder({
   metadata: { agent: 'support-bot', v: '1.2.0' },
@@ -84,8 +106,8 @@ Wrap a model once per run with `agentrecMiddleware` and every `generateText`/`st
 call in that run is recorded automatically — no per-step `recordLlmRequest`/`recordToolCall` calls.
 
 ```ts
-import { createRecorder } from 'agentrec';
-import { agentrecMiddleware } from 'agentrec/ai';
+import { createRecorder } from '@rabuno/agentrec';
+import { agentrecMiddleware } from '@rabuno/agentrec/ai';
 import { wrapLanguageModel, generateText } from 'ai';
 import { openai } from '@ai-sdk/openai';
 
@@ -112,8 +134,8 @@ Wrap a client once with `wrapOpenAI` and every `chat.completions.create()` call 
 recorded automatically — no per-call `recordLlmRequest`/`recordToolCall` calls.
 
 ```ts
-import { createRecorder } from 'agentrec';
-import { wrapOpenAI } from 'agentrec/openai';
+import { createRecorder } from '@rabuno/agentrec';
+import { wrapOpenAI } from '@rabuno/agentrec/openai';
 import OpenAI from 'openai';
 
 const recorder = createRecorder({ metadata: { agent: 'support-bot' } });
@@ -165,15 +187,15 @@ wrap once and call `recorder.startRun()`/`finishRun()` per run on that same reco
 npm ci && npm run build
 npm run example
 
-TRACE=$(npx @rabuno/agentrec latest)
-npx @rabuno/agentrec list
-npx @rabuno/agentrec show "$TRACE"
-npx @rabuno/agentrec report "$TRACE" --output /tmp/agentrec-demo.html
-npx @rabuno/agentrec diff "$TRACE" "$TRACE"   # should print "No regression detected"
+TRACE=$(node dist/cli/index.js latest)
+node dist/cli/index.js list
+node dist/cli/index.js show "$TRACE"
+node dist/cli/index.js report "$TRACE" --output /tmp/agentrec-demo.html
+node dist/cli/index.js diff "$TRACE" "$TRACE"   # should print "No regression detected"
 
-npx @rabuno/agentrec baseline create happy-path "$TRACE"
-npx @rabuno/agentrec baseline list
-npx @rabuno/agentrec test happy-path -- npm run example   # compares the next run against the baseline
+node dist/cli/index.js baseline create happy-path "$TRACE"
+node dist/cli/index.js baseline list
+node dist/cli/index.js test happy-path -- npm run example   # compares the next run against the baseline
 ```
 
 ![agentrec trace report header, summary metrics, and status badge](docs/images/report.gif)
