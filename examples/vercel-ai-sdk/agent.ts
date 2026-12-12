@@ -50,7 +50,7 @@ async function main() {
 
   console.log(result.text);
   console.log('\nTrace written to .agentrec/runs/');
-  console.log('View it with:  npx agentrec show $(npx agentrec latest)');
+  console.log('View it with:  node dist/cli/index.js show "$(node dist/cli/index.js latest)"');
 }
 
 main().catch(async (error) => {

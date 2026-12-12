@@ -8,7 +8,7 @@ It stubs the client's `fetch` option so it runs with no API key and no network a
 
 ```bash
 tsx examples/openai-adapter/agent.ts
-npx agentrec show $(npx agentrec latest)
+node dist/cli/index.js show "$(node dist/cli/index.js latest)"
 ```
 
 To use a real API key, construct `new OpenAI()` without the `fetch` override — the
