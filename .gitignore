@@ -3,3 +3,4 @@ dist
 .agentrec
 .DS_Store
 *.log
+*.tgz
