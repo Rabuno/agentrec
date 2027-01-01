@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -138,6 +138,24 @@ describe('resolveBaselinePath', () => {
 
   it('passes on errors other than a missing file', async () => {
     await expect(resolveBaselinePath('bad\0name')).rejects.toMatchObject({ code: 'ERR_INVALID_ARG_VALUE' });
+  });
+
+  it('reports a path below a file as not found', async () => {
+    await withBaselineDir(async (dir) => {
+      await expect(resolveBaselinePath('package.json/foo', dir)).rejects.toThrow(
+        'Baseline "package.json/foo" not found: no trace file at package.json/foo.',
+      );
+    });
+  });
+
+  it.each(['../other', './other', 'team/other'])('never swaps the path %s for a file below the baseline directory', async (path) => {
+    await withBaselineDir(async (root) => {
+      const dir = join(root, 'baselines');
+      await mkdir(join(dir, 'team'), { recursive: true });
+      await writeFile(join(dir, `${path}.json`), '{}');
+
+      await expect(resolveBaselinePath(path, dir)).rejects.toThrow(`Baseline "${path}" not found: no trace file at ${path}.`);
+    });
   });
 
   it('names both places it looked when nothing matches', async () => {

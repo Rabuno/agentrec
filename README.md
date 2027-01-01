@@ -204,7 +204,7 @@ node dist/cli/index.js test happy-path -- npm run example   # compares the next 
 
 Open `/tmp/agentrec-demo.html` in your browser to see the full trace report.
 
-`agentrec test` takes the name of a saved baseline or the path to a trace file. If a file exists at that path, it is used instead of the named baseline.
+`agentrec test` takes the name of a saved baseline or the path to a trace file. If a file exists at that path, it is used instead of the named baseline. Anything with a folder in it, such as `../x`, is always read as a path.
 
 ## Examples
 

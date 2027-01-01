@@ -1,5 +1,5 @@
 import { mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { validateTrace } from './schema.js';
 import type { AgentTrace } from './types.js';
 
@@ -11,18 +11,19 @@ export function baselinePath(name: string, dir = DEFAULT_BASELINE_DIR) {
 }
 
 export async function resolveBaselinePath(nameOrPath: string, dir = DEFAULT_BASELINE_DIR): Promise<string> {
-  const namedPath = baselinePath(nameOrPath, dir);
-  for (const path of [nameOrPath, namedPath]) {
+  const isName = basename(nameOrPath) === nameOrPath;
+  const candidates = isName ? [nameOrPath, baselinePath(nameOrPath, dir)] : [nameOrPath];
+  for (const path of candidates) {
     if (await isFile(path)) return path;
   }
-  throw new Error(`Baseline "${nameOrPath}" not found: no trace file at ${nameOrPath} or ${namedPath}.`);
+  throw new Error(`Baseline "${nameOrPath}" not found: no trace file at ${candidates.join(' or ')}.`);
 }
 
 async function isFile(path: string): Promise<boolean> {
   try {
     return (await stat(path)).isFile();
   } catch (error) {
-    if (error instanceof Error && (error as NodeJS.ErrnoException).code === 'ENOENT') return false;
+    if (['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '')) return false;
     throw error;
   }
 }
