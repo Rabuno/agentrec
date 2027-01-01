@@ -126,31 +126,34 @@ export class McpProxy {
     this.clientStdin.on('error', (error) => this.endSession(error));
     this.clientStdout.on('error', (error) => this.endSession(error));
 
-    createMcpInterceptor(stdinInterceptorStream, (msg) => {
-      if (msg && msg.method === 'tools/call') {
-        const id = msg.id;
-        const name = msg.params?.name;
-        const toolArgs = msg.params?.arguments;
-        if (id !== undefined && name) {
-          this.pendingCalls.set(id, name);
-          this.recorder.recordToolCall(name, toolArgs as Record<string, unknown> | undefined);
-        }
-      }
-    });
+    createMcpInterceptor(stdinInterceptorStream, (msg) => this.recordCall(msg));
+    createMcpInterceptor(stdoutInterceptorStream, (msg) => this.recordAnswer(msg));
+  }
 
-    createMcpInterceptor(stdoutInterceptorStream, (msg) => {
-      if (msg && msg.id !== undefined) {
-        const name = this.pendingCalls.get(msg.id);
-        if (name) {
-          this.pendingCalls.delete(msg.id);
-          if (msg.result !== undefined) {
-            this.recorder.recordToolResult(name, msg.result as Record<string, unknown> | undefined);
-          } else if (msg.error !== undefined) {
-            this.recorder.recordToolResult(name, { error: msg.error } as Record<string, unknown>);
-          }
+  private recordCall(msg: McpJsonRpcMessage): void {
+    if (msg && msg.method === 'tools/call') {
+      const id = msg.id;
+      const name = msg.params?.name;
+      const toolArgs = msg.params?.arguments;
+      if (id !== undefined && name) {
+        this.pendingCalls.set(id, name);
+        this.recorder.recordToolCall(name, toolArgs as Record<string, unknown> | undefined);
+      }
+    }
+  }
+
+  private recordAnswer(msg: McpJsonRpcMessage): void {
+    if (msg && msg.id !== undefined) {
+      const name = this.pendingCalls.get(msg.id);
+      if (name) {
+        this.pendingCalls.delete(msg.id);
+        if (msg.result !== undefined) {
+          this.recorder.recordToolResult(name, msg.result as Record<string, unknown> | undefined);
+        } else if (msg.error !== undefined) {
+          this.recorder.recordToolResult(name, { error: msg.error } as Record<string, unknown>);
         }
       }
-    });
+    }
   }
 
   private endSession(error: Error): void {

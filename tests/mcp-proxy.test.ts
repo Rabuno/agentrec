@@ -88,6 +88,9 @@ describe('McpProxy', () => {
       call: (id: number, name: string) =>
         clientStdin.write(`${JSON.stringify({ id, method: 'tools/call', params: { name, arguments: {} } })}\n`),
       answer: (id: number) => serverStdout.write(`${JSON.stringify({ id, result: { id } })}\n`),
+      send: (from: 'client' | 'server', message: unknown) =>
+        (from === 'client' ? clientStdin : serverStdout).write(`${JSON.stringify(message)}\n`),
+      toolData: () => recorder.currentTrace().events.filter((event) => event.type === 'tool.result').map((event) => event.data),
       toolEvents: () =>
         recorder
           .currentTrace()
@@ -108,6 +111,40 @@ describe('McpProxy', () => {
     await vi.waitFor(() =>
       expect(proxy.toolEvents()).toEqual(['tool.call silent', 'tool.call answered', 'tool.result answered']),
     );
+  });
+
+  it('records an error answer as the tool result', async () => {
+    const proxy = startProxy();
+    proxy.clientStdout.resume();
+    proxy.call(1, 'broken');
+    await vi.waitFor(() => expect(proxy.toolEvents()).toHaveLength(1));
+
+    proxy.send('server', { id: 1, error: { code: -32000, message: 'boom' } });
+
+    await vi.waitFor(() => expect(proxy.toolData()).toEqual([{ error: { code: -32000, message: 'boom' } }]));
+  });
+
+  it('records only tool calls that have an id and a name, and one answer for each', async () => {
+    const proxy = startProxy();
+    proxy.clientStdout.resume();
+    proxy.send('client', null);
+    proxy.send('client', { method: 'tools/call', params: { name: 'no-id' } });
+    proxy.send('client', { id: 1, method: 'tools/call' });
+    proxy.send('client', { id: 2, method: 'tools/list', params: { name: 'not-a-call' } });
+    proxy.call(3, 'real');
+    await vi.waitFor(() => expect(proxy.toolEvents()).toEqual(['tool.call real']));
+
+    proxy.send('server', null);
+    proxy.send('server', { method: 'notifications/progress' });
+    proxy.answer(2);
+    proxy.answer(3);
+    proxy.answer(3);
+    proxy.call(4, 'last');
+    await vi.waitFor(() => expect(proxy.toolEvents()).toContain('tool.call last'));
+    proxy.answer(4);
+
+    await vi.waitFor(() => expect(proxy.toolData()).toEqual([{ id: 3 }, { id: 4 }]));
+    expect(proxy.toolEvents()).toEqual(['tool.call real', 'tool.result real', 'tool.call last', 'tool.result last']);
   });
 
   it.each(['clientStdin', 'clientStdout'] as const)('ends the server input and keeps recording after %s fails', async (stream) => {
