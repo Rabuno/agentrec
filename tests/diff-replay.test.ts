@@ -44,6 +44,31 @@ describe('diff/replay', () => {
     expect(diffTraces(trace, changed).differences).toContain('events.0.data.result changed: "ok" -> "changed"');
   });
 
+  it('reports a changed run status', () => {
+    expect(diffTraces(trace, { ...trace, status: 'failed' }).differences).toEqual(['status changed: completed -> failed']);
+  });
+
+  it('reports a changed event count and tool call sequence', () => {
+    const call = { id: 'e3', type: 'tool.call', name: 'search', timestamp } as const;
+
+    expect(diffTraces(trace, { ...trace, events: [...trace.events, call] }).differences).toEqual([
+      'event count changed: 2 -> 3',
+      'tool call sequence changed:  -> search',
+    ]);
+  });
+
+  it('reports a changed event type and name', () => {
+    const [first, second] = trace.events;
+    const { name: _name, ...unnamed } = second;
+
+    expect(
+      diffTraces(trace, { ...trace, events: [{ ...first, type: 'agent.step', name: 'plan' }, unnamed] }).differences,
+    ).toEqual(['events.0.type changed: tool.result -> agent.step', 'events.0.name changed: search -> plan', 'events.1.name changed: llm -> ']);
+    expect(diffTraces({ ...trace, events: [unnamed] }, { ...trace, events: [second] }).differences).toEqual([
+      'events.0.name changed:  -> llm',
+    ]);
+  });
+
   it('respects diff options for ignored paths and event data comparison', () => {
     const changed = {
       ...trace,

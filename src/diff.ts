@@ -1,4 +1,4 @@
-import type { AgentTrace } from './core/types.js';
+import type { AgentEvent, AgentTrace } from './core/types.js';
 import { isPlainObject, matchesPath } from './core/pathMatch.js';
 
 export type TraceDiff = {
@@ -26,20 +26,33 @@ export function diffTraces(a: AgentTrace, b: AgentTrace, options: DiffOptions = 
     differences.push(...compareValues(a.output, b.output, 'output', ignorePaths));
   }
 
-  if (a.events.length !== b.events.length) {
-    differences.push(`event count changed: ${a.events.length} -> ${b.events.length}`);
+  differences.push(...compareEvents(a.events, b.events, ignorePaths, compareEventData));
+
+  const structuralA = normalizeForCompare(a, ignorePaths, compareEventData);
+  const structuralB = normalizeForCompare(b, ignorePaths, compareEventData);
+  differences.push(...compareValues(structuralA.metadata, structuralB.metadata, 'metadata', ignorePaths));
+  differences.push(...compareValues(structuralA.input, structuralB.input, 'input', ignorePaths));
+
+  return { equal: differences.length === 0, differences: unique(differences) };
+}
+
+function compareEvents(a: AgentEvent[], b: AgentEvent[], ignorePaths: string[], compareEventData: boolean): string[] {
+  const differences: string[] = [];
+
+  if (a.length !== b.length) {
+    differences.push(`event count changed: ${a.length} -> ${b.length}`);
   }
 
-  const aToolCalls = a.events.filter((event) => event.type === 'tool.call').map((event) => event.name);
-  const bToolCalls = b.events.filter((event) => event.type === 'tool.call').map((event) => event.name);
+  const aToolCalls = a.filter((event) => event.type === 'tool.call').map((event) => event.name);
+  const bToolCalls = b.filter((event) => event.type === 'tool.call').map((event) => event.name);
   if (!deepEqual(aToolCalls, bToolCalls)) {
     differences.push(`tool call sequence changed: ${aToolCalls.join(',')} -> ${bToolCalls.join(',')}`);
   }
 
-  const eventLimit = Math.min(a.events.length, b.events.length);
+  const eventLimit = Math.min(a.length, b.length);
   for (let index = 0; index < eventLimit; index++) {
-    const left = a.events[index];
-    const right = b.events[index];
+    const left = a[index];
+    const right = b[index];
 
     if (left.type !== right.type) differences.push(`events.${index}.type changed: ${left.type} -> ${right.type}`);
     if (left.name !== right.name) differences.push(`events.${index}.name changed: ${left.name ?? ''} -> ${right.name ?? ''}`);
@@ -49,12 +62,7 @@ export function diffTraces(a: AgentTrace, b: AgentTrace, options: DiffOptions = 
     }
   }
 
-  const structuralA = normalizeForCompare(a, ignorePaths, compareEventData);
-  const structuralB = normalizeForCompare(b, ignorePaths, compareEventData);
-  differences.push(...compareValues(structuralA.metadata, structuralB.metadata, 'metadata', ignorePaths));
-  differences.push(...compareValues(structuralA.input, structuralB.input, 'input', ignorePaths));
-
-  return { equal: differences.length === 0, differences: unique(differences) };
+  return differences;
 }
 
 function compareValues(left: unknown, right: unknown, path: string, ignorePaths: string[]): string[] {
