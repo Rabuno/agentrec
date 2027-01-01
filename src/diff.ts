@@ -28,10 +28,8 @@ export function diffTraces(a: AgentTrace, b: AgentTrace, options: DiffOptions = 
 
   differences.push(...compareEvents(a.events, b.events, ignorePaths, compareEventData));
 
-  const structuralA = normalizeForCompare(a, ignorePaths, compareEventData);
-  const structuralB = normalizeForCompare(b, ignorePaths, compareEventData);
-  differences.push(...compareValues(structuralA.metadata, structuralB.metadata, 'metadata', ignorePaths));
-  differences.push(...compareValues(structuralA.input, structuralB.input, 'input', ignorePaths));
+  differences.push(...compareValues(a.metadata, b.metadata, 'metadata', ignorePaths));
+  differences.push(...compareValues(a.input, b.input, 'input', ignorePaths));
 
   return { equal: differences.length === 0, differences: unique(differences) };
 }
@@ -68,49 +66,26 @@ function compareEvents(a: AgentEvent[], b: AgentEvent[], ignorePaths: string[], 
 function compareValues(left: unknown, right: unknown, path: string, ignorePaths: string[]): string[] {
   if (matchesPath(path, ignorePaths) || deepEqual(left, right)) return [];
 
-  if (isPlainObject(left) || isPlainObject(right)) {
-    const leftObject = isPlainObject(left) ? left : {};
-    const rightObject = isPlainObject(right) ? right : {};
-    const keys = new Set([...Object.keys(leftObject), ...Object.keys(rightObject)]);
-    return [...keys].flatMap((key) => compareValues(leftObject[key], rightObject[key], `${path}.${key}`, ignorePaths));
-  }
-
-  if (Array.isArray(left) || Array.isArray(right)) {
-    const leftArray = Array.isArray(left) ? left : [];
-    const rightArray = Array.isArray(right) ? right : [];
-    const size = Math.max(leftArray.length, rightArray.length);
-    return Array.from({ length: size }, (_, index) => compareValues(leftArray[index], rightArray[index], `${path}.${index}`, ignorePaths)).flat();
+  const leftChildren = comparableChildren(left, right);
+  const rightChildren = comparableChildren(right, left);
+  if (leftChildren && rightChildren) {
+    const keys = new Set([...Object.keys(leftChildren), ...Object.keys(rightChildren)]);
+    return [...keys].flatMap((key) => compareValues(leftChildren[key], rightChildren[key], `${path}.${key}`, ignorePaths));
   }
 
   return [`${path} changed: ${stableStringify(left)} -> ${stableStringify(right)}`];
 }
 
-function normalizeForCompare(trace: AgentTrace, ignorePaths: string[], compareEventData: boolean): AgentTrace {
-  return stripIgnored(
-    {
-      ...trace,
-      events: compareEventData ? trace.events : trace.events.map(({ data: _data, ...event }) => event),
-    },
-    ignorePaths,
-  ) as AgentTrace;
+function comparableChildren(value: unknown, other: unknown): Record<string, unknown> | undefined {
+  if (value === undefined) return Object.keys(childrenOf(other) ?? {}).length > 0 ? {} : undefined;
+  if (other !== undefined && Array.isArray(value) !== Array.isArray(other)) return undefined;
+  return childrenOf(value);
 }
 
-function stripIgnored(value: unknown, ignorePaths: string[], path: string[] = []): unknown {
-  const pathString = path.join('.');
-  if (pathString && matchesPath(pathString, ignorePaths)) return undefined;
-
-  if (Array.isArray(value)) return value.map((item, index) => stripIgnored(item, ignorePaths, [...path, String(index)]));
-
-  if (isPlainObject(value)) {
-    return Object.fromEntries(
-      Object.keys(value)
-        .sort()
-        .map((key) => [key, stripIgnored(value[key], ignorePaths, [...path, key])])
-        .filter(([, child]) => child !== undefined),
-    );
-  }
-
-  return value;
+function childrenOf(value: unknown): Record<string, unknown> | undefined {
+  if (Array.isArray(value)) return { ...value.map((item) => item ?? null) };
+  if (isPlainObject(value)) return Object.fromEntries(Object.entries(value).filter(([, child]) => child !== undefined));
+  return undefined;
 }
 
 function deepEqual(left: unknown, right: unknown) {
