@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PassThrough } from 'node:stream';
 import { createRecorder } from '../src/core/recorder.js';
 import { McpProxy } from '../src/core/mcp.js';
@@ -68,5 +68,60 @@ describe('McpProxy', () => {
     expect(trace.events.some(e => e.type === 'tool.result' && e.name === 'test_tool' && (e.data as any)?.output === 'success')).toBe(true);
 
     await rm(runDir, { recursive: true, force: true });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function startProxy() {
+    const recorder = createRecorder({ autoSave: false });
+    recorder.startRun();
+    const [clientStdin, clientStdout, serverStdin, serverStdout] = Array.from({ length: 4 }, () => new PassThrough());
+    new McpProxy(recorder, clientStdin, clientStdout, serverStdin, serverStdout).start();
+    serverStdin.resume();
+
+    return {
+      clientStdin,
+      clientStdout,
+      serverStdin,
+      call: (id: number, name: string) =>
+        clientStdin.write(`${JSON.stringify({ id, method: 'tools/call', params: { name, arguments: {} } })}\n`),
+      answer: (id: number) => serverStdout.write(`${JSON.stringify({ id, result: { id } })}\n`),
+      toolEvents: () =>
+        recorder
+          .currentTrace()
+          .events.filter((event) => event.type.startsWith('tool.'))
+          .map((event) => `${event.type} ${event.name}`),
+    };
+  }
+
+  it('keeps recording later calls when the server never answers one', async () => {
+    const proxy = startProxy();
+    proxy.clientStdout.resume();
+
+    proxy.call(1, 'silent');
+    proxy.call(2, 'answered');
+    await vi.waitFor(() => expect(proxy.toolEvents()).toHaveLength(2));
+    proxy.answer(2);
+
+    await vi.waitFor(() =>
+      expect(proxy.toolEvents()).toEqual(['tool.call silent', 'tool.call answered', 'tool.result answered']),
+    );
+  });
+
+  it.each(['clientStdin', 'clientStdout'] as const)('ends the server input and keeps recording after %s fails', async (stream) => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const proxy = startProxy();
+    proxy.call(1, 'slow');
+    await vi.waitFor(() => expect(proxy.toolEvents()).toHaveLength(1));
+
+    proxy[stream].destroy(new Error('broken pipe'));
+    await vi.waitFor(() => expect(proxy.serverStdin.writableFinished).toBe(true));
+    if (stream === 'clientStdout') proxy.call(2, 'late');
+    proxy.answer(1);
+
+    await vi.waitFor(() => expect(proxy.toolEvents()).toContain('tool.result slow'));
+    expect(log).toHaveBeenCalledWith('MCP client disconnected: broken pipe');
   });
 });

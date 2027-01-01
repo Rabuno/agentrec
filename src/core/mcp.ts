@@ -123,6 +123,9 @@ export class McpProxy {
     this.serverStdout.pipe(stdoutInterceptorStream);
     this.serverStdout.pipe(this.clientStdout);
 
+    this.clientStdin.on('error', (error) => this.endSession(error));
+    this.clientStdout.on('error', (error) => this.endSession(error));
+
     createMcpInterceptor(stdinInterceptorStream, (msg) => {
       if (msg && msg.method === 'tools/call') {
         const id = msg.id;
@@ -149,5 +152,10 @@ export class McpProxy {
       }
     });
   }
-}
 
+  private endSession(error: Error): void {
+    console.error(`MCP client disconnected: ${error.message}`);
+    this.clientStdin.unpipe(this.serverStdin);
+    this.serverStdin.end();
+  }
+}
