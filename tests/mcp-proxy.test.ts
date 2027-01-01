@@ -85,6 +85,7 @@ describe('McpProxy', () => {
       clientStdin,
       clientStdout,
       serverStdin,
+      serverStdout,
       call: (id: number, name: string) =>
         clientStdin.write(`${JSON.stringify({ id, method: 'tools/call', params: { name, arguments: {} } })}\n`),
       answer: (id: number) => serverStdout.write(`${JSON.stringify({ id, result: { id } })}\n`),
@@ -147,18 +148,60 @@ describe('McpProxy', () => {
     expect(proxy.toolEvents()).toEqual(['tool.call real', 'tool.result real', 'tool.call last', 'tool.result last']);
   });
 
-  it.each(['clientStdin', 'clientStdout'] as const)('ends the server input and keeps recording after %s fails', async (stream) => {
+  it.each([
+    ['clientStdin', 'client'],
+    ['clientStdout', 'client'],
+    ['serverStdin', 'server'],
+  ] as const)('stops taking calls and keeps recording answers after %s fails', async (stream, peer) => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     const proxy = startProxy();
     proxy.call(1, 'slow');
     await vi.waitFor(() => expect(proxy.toolEvents()).toHaveLength(1));
 
     proxy[stream].destroy(new Error('broken pipe'));
-    await vi.waitFor(() => expect(proxy.serverStdin.writableFinished).toBe(true));
-    if (stream === 'clientStdout') proxy.call(2, 'late');
+    await vi.waitFor(() => expect(log).toHaveBeenCalled());
+    if (stream !== 'serverStdin') await vi.waitFor(() => expect(proxy.serverStdin.writableFinished).toBe(true));
+    if (stream !== 'clientStdin') proxy.call(2, 'late');
     proxy.answer(1);
-
     await vi.waitFor(() => expect(proxy.toolEvents()).toContain('tool.result slow'));
-    expect(log).toHaveBeenCalledWith('MCP client disconnected: broken pipe');
+    proxy.answer(1);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(proxy.toolEvents()).toEqual(['tool.call slow', 'tool.result slow']);
+    expect(log.mock.calls).toEqual([[`MCP ${peer} disconnected: broken pipe`]]);
+  });
+
+  it('ends the session when the server output fails', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const proxy = startProxy();
+
+    proxy.serverStdout.destroy(new Error('read failed'));
+
+    await vi.waitFor(() => expect(proxy.serverStdin.writableFinished).toBe(true));
+    expect(log.mock.calls).toEqual([['MCP server disconnected: read failed']]);
+  });
+
+  it('forwards every byte unchanged in both directions, whatever it can record', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const proxy = startProxy();
+    const collect = (stream: PassThrough) => {
+      const chunks: Buffer[] = [];
+      stream.on('data', (chunk: Buffer) => chunks.push(chunk));
+      return () => Buffer.concat(chunks);
+    };
+    const toServer = collect(proxy.serverStdin);
+    const toClient = collect(proxy.clientStdout);
+    const input = Buffer.concat([
+      Buffer.from('Content-Length: 99999999999\r\n\r\n{"id":1}\r\n\r\nContent-Type: a/b\r\n\r\nContent-Length: -1\r\n\r\n'),
+      Buffer.from([0xff, 0xfe, 0x00, 0xc3, 0x0a, 0x80]),
+      Buffer.alloc(65 * 1024 * 1024, 'x'),
+    ]);
+
+    proxy.clientStdin.write(input);
+    proxy.serverStdout.write(input);
+
+    await vi.waitFor(() => expect([toServer().length, toClient().length]).toEqual([input.length, input.length]));
+    expect(toServer().equals(input)).toBe(true);
+    expect(toClient().equals(input)).toBe(true);
   });
 });
