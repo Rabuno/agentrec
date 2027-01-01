@@ -10,6 +10,23 @@ export function baselinePath(name: string, dir = DEFAULT_BASELINE_DIR) {
   return join(dir, `${name}.json`);
 }
 
+export async function resolveBaselinePath(nameOrPath: string, dir = DEFAULT_BASELINE_DIR): Promise<string> {
+  const namedPath = baselinePath(nameOrPath, dir);
+  for (const path of [nameOrPath, namedPath]) {
+    if (await isFile(path)) return path;
+  }
+  throw new Error(`Baseline "${nameOrPath}" not found: no trace file at ${nameOrPath} or ${namedPath}.`);
+}
+
+async function isFile(path: string): Promise<boolean> {
+  try {
+    return (await stat(path)).isFile();
+  } catch (error) {
+    if (error instanceof Error && (error as NodeJS.ErrnoException).code === 'ENOENT') return false;
+    throw error;
+  }
+}
+
 export async function saveBaseline(name: string, trace: AgentTrace, dir = DEFAULT_BASELINE_DIR) {
   validateTrace(trace);
   await mkdir(dir, { recursive: true });

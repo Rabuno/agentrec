@@ -13,6 +13,7 @@ import {
   listBaselineNames,
   listTraces,
   readTrace,
+  resolveBaselinePath,
   resolveRunDir,
   saveBaseline,
 } from '../core/storage.js';
@@ -300,12 +301,12 @@ program
   .command('test <baseline>')
   .allowUnknownOption(true)
   .argument('[cmd...]')
-  .description('Run command and compare trace produced during this invocation')
-  .action(async (baselinePath: string, cmd: string[]) => {
+  .description('Run command and compare its trace with a baseline, given by name or file path')
+  .action(async (nameOrPath: string, cmd: string[]) => {
     const [command, ...args] = cmd;
     if (!command) throw new Error('Usage: agentrec test <baseline> -- <command>');
 
-    const baseline = await readTrace(baselinePath);
+    const baseline = await readTrace(await resolveBaselinePath(nameOrPath));
     const runDir = await mkdtemp(join(tmpdir(), 'agentrec-test-'));
 
     try {
