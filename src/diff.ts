@@ -69,22 +69,22 @@ function compareValues(left: unknown, right: unknown, path: string, ignorePaths:
   const leftChildren = comparableChildren(left, right);
   const rightChildren = comparableChildren(right, left);
   if (leftChildren && rightChildren) {
-    const keys = new Set([...Object.keys(leftChildren), ...Object.keys(rightChildren)]);
-    return [...keys].flatMap((key) => compareValues(leftChildren[key], rightChildren[key], `${path}.${key}`, ignorePaths));
+    const keys = new Set([...leftChildren.keys(), ...rightChildren.keys()]);
+    return [...keys].flatMap((key) => compareValues(leftChildren.get(key), rightChildren.get(key), `${path}.${key}`, ignorePaths));
   }
 
   return [`${path} changed: ${stableStringify(left)} -> ${stableStringify(right)}`];
 }
 
-function comparableChildren(value: unknown, other: unknown): Record<string, unknown> | undefined {
-  if (value === undefined) return Object.keys(childrenOf(other) ?? {}).length > 0 ? {} : undefined;
+function comparableChildren(value: unknown, other: unknown): Map<string, unknown> | undefined {
+  if (value === undefined) return childrenOf(other)?.size ? new Map() : undefined;
   if (other !== undefined && Array.isArray(value) !== Array.isArray(other)) return undefined;
   return childrenOf(value);
 }
 
-function childrenOf(value: unknown): Record<string, unknown> | undefined {
-  if (Array.isArray(value)) return { ...value.map((item) => item ?? null) };
-  if (isPlainObject(value)) return Object.fromEntries(Object.entries(value).filter(([, child]) => child !== undefined));
+function childrenOf(value: unknown): Map<string, unknown> | undefined {
+  if (Array.isArray(value)) return new Map(Object.entries(value.map((item) => item ?? null)));
+  if (isPlainObject(value)) return new Map(Object.entries(value).filter(([, child]) => child !== undefined));
   return undefined;
 }
 

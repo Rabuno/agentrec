@@ -176,6 +176,18 @@ describe('diff/replay', () => {
     expect(diffTraces(left, right, { ignorePaths: ['metadata.requestId', 'input.items'] }).equal).toBe(true);
   });
 
+  it.each(['constructor', 'toString', '__proto__'])('compares a key named %s like any other key', (key) => {
+    const input = (json: string) => ({ ...trace, input: JSON.parse(json) });
+    const filled = input(`{"${key}":{"at":1}}`);
+    const empty = input(`{"${key}":{}}`);
+    const without = input('{}');
+
+    expect(diffTraces(filled, without).differences).toEqual([`input.${key}.at changed: 1 -> undefined`]);
+    expect(diffTraces(without, filled).differences).toEqual([`input.${key}.at changed: undefined -> 1`]);
+    expect(diffTraces(empty, without).differences).toEqual([`input.${key} changed: {} -> undefined`]);
+    expect(diffTraces(filled, without, { ignorePaths: [`input.${key}.at`] }).equal).toBe(true);
+  });
+
   it('replays recorded outputs with backwards-compatible helpers', () => {
     const store = new ReplayStore(trace);
     expect(store.nextToolResult('search')).toEqual({ result: 'ok' });
