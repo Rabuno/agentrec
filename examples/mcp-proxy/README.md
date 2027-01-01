@@ -29,33 +29,34 @@ npm run example:mcp
 Or run directly with `tsx`:
 
 ```bash
-tsx examples/mcp-proxy/agent.ts
+npx tsx examples/mcp-proxy/agent.ts
 ```
 
 Then inspect the recorded trace:
 
 ```bash
-TRACE=$(npx agentrec latest)
-npx agentrec show "$TRACE"
-npx agentrec report "$TRACE"
+npm run build
+TRACE=$(node dist/cli/index.js latest)
+node dist/cli/index.js show "$TRACE"
+node dist/cli/index.js report "$TRACE"
 ```
 
 ## Configuring in Claude Desktop
 
-Add `agentrec mcp` to your `claude_desktop_config.json`:
+Add `agentrec mcp` to your `claude_desktop_config.json`. The client starts the proxy from its own working directory, so use absolute paths: `/path/to/agentrec` is your built clone, and `--dir` sets where traces are saved.
 
 ```json
 {
   "mcpServers": {
     "my-server": {
-      "command": "npx",
-      "args": ["@rabuno/agentrec", "mcp", "--", "node", "/path/to/server.js"]
+      "command": "node",
+      "args": ["/path/to/agentrec/dist/cli/index.js", "mcp", "--dir", "/path/to/project/.agentrec/runs", "--", "node", "/path/to/server.js"]
     }
   }
 }
 ```
 
-Now every tool invoked by Claude Desktop during your conversations is automatically flight-recorded into `.agentrec/runs/`!
+Now every tool invoked by Claude Desktop during your conversations is automatically flight-recorded into the `--dir` directory!
 
 ## Configuring in Cursor
 
@@ -65,8 +66,8 @@ Add `agentrec mcp` to your Cursor MCP settings (`mcp.json`):
 {
   "mcpServers": {
     "my-server": {
-      "command": "npx",
-      "args": ["@rabuno/agentrec", "mcp", "--", "python", "-m", "my_mcp_server"]
+      "command": "node",
+      "args": ["/path/to/agentrec/dist/cli/index.js", "mcp", "--dir", "/path/to/project/.agentrec/runs", "--", "python", "-m", "my_mcp_server"]
     }
   }
 }

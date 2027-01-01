@@ -173,8 +173,10 @@ Record tool calls executed by Model Context Protocol (MCP) servers with **zero c
 
 ```bash
 # Intercept and record Stdio JSON-RPC traffic
-npx @rabuno/agentrec mcp -- python -m my_mcp_server
+npx agentrec mcp -- python -m my_mcp_server
 ```
+
+The client starts the proxy from its own working directory, so use absolute paths: `/path/to/agentrec` is your built clone, and `--dir` sets where traces are saved.
 
 #### Claude Desktop setup (`claude_desktop_config.json`)
 
@@ -182,8 +184,8 @@ npx @rabuno/agentrec mcp -- python -m my_mcp_server
 {
   "mcpServers": {
     "my-server": {
-      "command": "npx",
-      "args": ["@rabuno/agentrec", "mcp", "--", "node", "/path/to/server.js"]
+      "command": "node",
+      "args": ["/path/to/agentrec/dist/cli/index.js", "mcp", "--dir", "/path/to/project/.agentrec/runs", "--", "node", "/path/to/server.js"]
     }
   }
 }
@@ -195,14 +197,14 @@ npx @rabuno/agentrec mcp -- python -m my_mcp_server
 {
   "mcpServers": {
     "my-server": {
-      "command": "npx",
-      "args": ["@rabuno/agentrec", "mcp", "--", "python", "-m", "my_mcp_server"]
+      "command": "node",
+      "args": ["/path/to/agentrec/dist/cli/index.js", "mcp", "--dir", "/path/to/project/.agentrec/runs", "--", "python", "-m", "my_mcp_server"]
     }
   }
 }
 ```
 
-Every `tools/call` request and response is automatically captured into `.agentrec/runs/` while preserving stream transparency. See [`examples/mcp-proxy`](examples/mcp-proxy) for a runnable example.
+Every `tools/call` request and response is automatically captured into the `--dir` directory (default `.agentrec/runs/`) while preserving stream transparency. See [`examples/mcp-proxy`](examples/mcp-proxy) for a runnable example.
 
 ### CLI commands
 
