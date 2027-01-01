@@ -178,9 +178,9 @@ async function main() {
   console.log(`Confidence: ${result.confidence}`);
   console.log(`Validation: ${result.validation.valid ? 'PASS' : 'FAIL'}`);
   console.log(`\nTrace written to .agentrec/runs/`);
-  console.log('View it with:  npx agentrec list');
-  console.log('               npx agentrec show <trace>');
-  console.log('               npx agentrec report <trace>');
+  console.log('View it with:  node dist/cli/index.js list');
+  console.log('               node dist/cli/index.js show <trace>');
+  console.log('               node dist/cli/index.js report <trace>');
 }
 
 main().catch(async error => {

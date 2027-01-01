@@ -8,7 +8,7 @@ It uses `MockLanguageModelV4` from `ai/test` so it runs with no API key:
 
 ```bash
 tsx examples/vercel-ai-sdk/agent.ts
-npx agentrec show $(npx agentrec latest)
+node dist/cli/index.js show "$(node dist/cli/index.js latest)"
 ```
 
 To use a real provider, replace `mockModel` with a real model (e.g. `openai('gpt-4o')`

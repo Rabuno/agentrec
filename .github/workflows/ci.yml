@@ -103,3 +103,7 @@ jobs:
           npm init -y >/dev/null
           npm install /tmp/rabuno-agentrec-*.tgz >/dev/null
           npx agentrec --help
+
+      - name: README quickstart
+        shell: bash
+        run: bash .github/scripts/readme-quickstart.sh README.md
