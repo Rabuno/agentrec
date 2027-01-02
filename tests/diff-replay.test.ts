@@ -188,6 +188,21 @@ describe('diff/replay', () => {
     expect(diffTraces(filled, without, { ignorePaths: [`input.${key}.at`] }).equal).toBe(true);
   });
 
+  it.each(['output.at', 'output'])('does not report an output change when %s is ignored', (ignored) => {
+    const output = (at: number) => ({ ...trace, output: { at } });
+
+    expect(diffTraces(output(1), output(2), { ignorePaths: [ignored] })).toEqual({ equal: true, differences: [] });
+  });
+
+  it('still reports an output change outside the ignored paths', () => {
+    const output = (at: number, answer: string) => ({ ...trace, output: { at, answer } });
+
+    expect(diffTraces(output(1, 'a'), output(2, 'b'), { ignorePaths: ['output.at'] }).differences).toEqual([
+      'final output changed',
+      'output.answer changed: "a" -> "b"',
+    ]);
+  });
+
   it('replays recorded outputs with backwards-compatible helpers', () => {
     const store = new ReplayStore(trace);
     expect(store.nextToolResult('search')).toEqual({ result: 'ok' });

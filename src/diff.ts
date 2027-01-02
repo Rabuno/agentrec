@@ -21,10 +21,8 @@ export function diffTraces(a: AgentTrace, b: AgentTrace, options: DiffOptions = 
 
   if (a.status !== b.status) differences.push(`status changed: ${a.status} -> ${b.status}`);
 
-  if (!deepEqual(a.output, b.output)) {
-    differences.push('final output changed');
-    differences.push(...compareValues(a.output, b.output, 'output', ignorePaths));
-  }
+  const outputDifferences = compareValues(a.output, b.output, 'output', ignorePaths);
+  if (outputDifferences.length > 0) differences.push('final output changed', ...outputDifferences);
 
   differences.push(...compareEvents(a.events, b.events, ignorePaths, compareEventData));
 
