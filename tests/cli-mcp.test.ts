@@ -160,4 +160,36 @@ describe('built CLI mcp command when the server exits first', () => {
     expect(run.trace.status).toBe('completed');
     expect(run.trace.events.find((event) => event.type === 'tool.result')?.name).toBe('read');
   }, 30000);
+
+  it('keeps a session open past 100 MB of server output', async () => {
+    const dir = await tempDir();
+    const notifications = 110;
+    const proxy = spawn(process.execPath, [
+      join(buildDir, 'index.js'),
+      'mcp',
+      '--dir',
+      dir,
+      '--',
+      process.execPath,
+      join(__dirname, 'chatty-mcp-server.mjs'),
+      String(notifications),
+    ]);
+    const closed = once(proxy, 'close');
+    let lines = 0;
+    proxy.stderr.resume();
+    proxy.stdout.on('data', (chunk: Buffer) => {
+      for (const byte of chunk) if (byte === 10) lines += 1;
+    });
+
+    try {
+      const [exitCode] = await closed;
+
+      expect(lines).toBe(notifications);
+      expect(exitCode).toBe(0);
+      expect((await readTrace(await latestTracePath(dir))).status).toBe('completed');
+    } finally {
+      proxy.kill();
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 60000);
 });

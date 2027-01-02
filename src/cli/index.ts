@@ -346,6 +346,7 @@ program
 
     const child = execa(command, args, {
       stdio: ['pipe', 'pipe', 'inherit'],
+      buffer: false,
     });
 
     const proxy = new McpProxy(
