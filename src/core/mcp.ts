@@ -1,6 +1,5 @@
 import type { Readable, Writable } from 'node:stream';
 import { PassThrough } from 'node:stream';
-import { StringDecoder } from 'node:string_decoder';
 import type { AgentRecorder } from './recorder.js';
 
 export interface McpJsonRpcMessage {
@@ -26,88 +25,86 @@ function tryParseJson(text: string, onMessage: (message: McpJsonRpcMessage) => v
   }
 }
 
-function parseContentLengthMessage(buffer: string): { body: string; remaining: string } | null {
-  // Ensure the buffer starts with an HTTP-style header to prevent false matches in JSON bodies
-  if (!/^(content-length|content-type)/i.test(buffer.trimStart())) {
-    return null;
+const MAX_MESSAGE_MIB = 64;
+const MAX_MESSAGE_BYTES = MAX_MESSAGE_MIB * 1024 * 1024;
+
+class McpMessageReader {
+  private chunks: Buffer[] = [];
+  private size = 0;
+  private headerLength: number | undefined;
+  private bodyLength: number | undefined;
+
+  constructor(private onMessage: (message: McpJsonRpcMessage) => void) {}
+
+  push(chunk: Buffer): void {
+    this.chunks.push(chunk);
+    this.size += chunk.length;
+
+    const canAdvance = this.bodyLength === undefined ? chunk.includes('\n') : this.size >= this.bodyLength;
+    if (canAdvance) this.keep(this.consume(Buffer.concat(this.chunks)));
+
+    if (this.size > MAX_MESSAGE_BYTES) {
+      console.error(`MCP message above ${MAX_MESSAGE_MIB} MiB was not recorded`);
+      this.keep(Buffer.alloc(0));
+    }
   }
 
-  const separatorMatch = buffer.match(/\r?\n\r?\n/);
-  if (!separatorMatch) return null;
-
-  const separatorIndex = separatorMatch.index!;
-  const separatorLength = separatorMatch[0].length;
-  const headerBlock = buffer.slice(0, separatorIndex);
-
-  const contentLengthMatch = headerBlock.match(/Content-Length:\s*(\d+)/i);
-  if (!contentLengthMatch) return null;
-
-  const contentLength = parseInt(contentLengthMatch[1], 10);
-  const bodyStartIndex = separatorIndex + separatorLength;
-
-  if (buffer.length >= bodyStartIndex + contentLength) {
-    const body = buffer.slice(bodyStartIndex, bodyStartIndex + contentLength);
-    const remaining = buffer.slice(bodyStartIndex + contentLength);
-    return { body, remaining };
+  end(): void {
+    tryParseJson(Buffer.concat(this.chunks).toString('utf8'), this.onMessage);
   }
 
-  return null;
+  private keep(rest: Buffer): void {
+    this.chunks = [rest];
+    this.size = rest.length;
+  }
+
+  private consume(buffer: Buffer): Buffer {
+    let offset = 0;
+    while (true) {
+      const newline = buffer.indexOf('\n', offset);
+      const end = this.bodyLength === undefined ? newline : offset + this.bodyLength;
+      if (end === -1 || end > buffer.length) return buffer.subarray(offset);
+
+      const text = buffer.toString('utf8', offset, end);
+      if (this.bodyLength === undefined) {
+        this.readLine(text.trim());
+        offset = end + 1;
+      } else {
+        this.bodyLength = undefined;
+        tryParseJson(text, this.onMessage);
+        offset = end;
+      }
+    }
+  }
+
+  private readLine(line: string): void {
+    if (line === '') {
+      this.bodyLength = this.headerLength;
+      this.headerLength = undefined;
+      return;
+    }
+
+    const header = line.match(/content-length:\s*(\d+)$/i);
+    if (header) {
+      const length = Number(header[1]);
+      this.headerLength = length <= MAX_MESSAGE_BYTES ? length : undefined;
+      tryParseJson(line.slice(0, header.index), this.onMessage);
+      return;
+    }
+
+    if (/^[\w-]+:/.test(line)) return;
+    this.headerLength = undefined;
+    tryParseJson(line, this.onMessage);
+  }
 }
+
 export function createMcpInterceptor(
   stream: Readable,
   onMessage: (message: McpJsonRpcMessage) => void
 ): void {
-  let buffer = '';
-  const decoder = new StringDecoder('utf8');
-
-  stream.on('data', (chunk: Buffer | string) => {
-    buffer += typeof chunk === 'string' ? chunk : decoder.write(chunk);
-    
-    let processing = true;
-    while (processing) {
-      processing = false;
-      
-      // 1. Try parsing Content-Length framing
-      const parsed = parseContentLengthMessage(buffer);
-      if (parsed) {
-        buffer = parsed.remaining;
-        tryParseJson(parsed.body, onMessage);
-        processing = true;
-        continue;
-      }
-      
-      // If we have a partial Content-Length/Type header at the start of buffer, wait for more data.
-      const lowerBuf = buffer.trimStart().toLowerCase();
-      if (lowerBuf.startsWith('content-length') || lowerBuf.startsWith('content-type')) {
-        break;
-      }
-      
-      // 2. Fallback to newline-delimited JSON
-      const boundary = buffer.indexOf('\n');
-      if (boundary !== -1) {
-        const line = buffer.slice(0, boundary).trim();
-        buffer = buffer.slice(boundary + 1);
-        
-        if (line) {
-          tryParseJson(line, onMessage);
-        }
-        processing = true;
-      }
-    }
-  });
-
-  stream.on('end', () => {
-    buffer += decoder.end();
-    const line = buffer.trim();
-    if (line) {
-      const parsed = parseContentLengthMessage(line);
-      if (parsed) {
-        tryParseJson(parsed.body, onMessage);
-      } else {
-        tryParseJson(line, onMessage);
-      }
-    }
-  });
+  const reader = new McpMessageReader(onMessage);
+  stream.on('data', (chunk: Buffer | string) => reader.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk));
+  stream.on('end', () => reader.end());
 }
 
 export class McpProxy {
@@ -131,31 +128,50 @@ export class McpProxy {
     this.serverStdout.pipe(stdoutInterceptorStream);
     this.serverStdout.pipe(this.clientStdout);
 
-    createMcpInterceptor(stdinInterceptorStream, (msg) => {
-      if (msg && msg.method === 'tools/call') {
-        const id = msg.id;
-        const name = msg.params?.name;
-        const toolArgs = msg.params?.arguments;
-        if (id !== undefined && name) {
-          this.pendingCalls.set(id, name);
-          this.recorder.recordToolCall(name, toolArgs as Record<string, unknown> | undefined);
-        }
-      }
-    });
+    for (const stream of [this.clientStdin, this.clientStdout]) {
+      stream.on('error', (error: Error) => this.endSession('client', error));
+    }
+    for (const stream of [this.serverStdin, this.serverStdout]) {
+      stream.on('error', (error: Error) => this.endSession('server', error));
+    }
 
-    createMcpInterceptor(stdoutInterceptorStream, (msg) => {
-      if (msg && msg.id !== undefined) {
-        const name = this.pendingCalls.get(msg.id);
-        if (name) {
-          this.pendingCalls.delete(msg.id);
-          if (msg.result !== undefined) {
-            this.recorder.recordToolResult(name, msg.result as Record<string, unknown> | undefined);
-          } else if (msg.error !== undefined) {
-            this.recorder.recordToolResult(name, { error: msg.error } as Record<string, unknown>);
-          }
+    createMcpInterceptor(stdinInterceptorStream, (msg) => this.recordCall(msg));
+    createMcpInterceptor(stdoutInterceptorStream, (msg) => this.recordAnswer(msg));
+  }
+
+  releaseClientInput(): void {
+    this.clientStdin.destroy();
+  }
+
+  private recordCall(msg: McpJsonRpcMessage): void {
+    if (msg && msg.method === 'tools/call') {
+      const id = msg.id;
+      const name = msg.params?.name;
+      const toolArgs = msg.params?.arguments;
+      if (id !== undefined && name) {
+        this.pendingCalls.set(id, name);
+        this.recorder.recordToolCall(name, toolArgs as Record<string, unknown> | undefined);
+      }
+    }
+  }
+
+  private recordAnswer(msg: McpJsonRpcMessage): void {
+    if (msg && msg.id !== undefined) {
+      const name = this.pendingCalls.get(msg.id);
+      if (name) {
+        this.pendingCalls.delete(msg.id);
+        if (msg.result !== undefined) {
+          this.recorder.recordToolResult(name, msg.result as Record<string, unknown> | undefined);
+        } else if (msg.error !== undefined) {
+          this.recorder.recordToolResult(name, { error: msg.error } as Record<string, unknown>);
         }
       }
-    });
+    }
+  }
+
+  private endSession(peer: 'client' | 'server', error: Error): void {
+    console.error(`MCP ${peer} disconnected: ${error.message}`);
+    this.clientStdin.unpipe();
+    this.serverStdin.end();
   }
 }
-
