@@ -1,8 +1,8 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { DEFAULT_RUN_DIR, latestTracePath, listTraces, resolveRunDir, saveTrace } from '../src/core/storage.js';
+import { DEFAULT_RUN_DIR, latestTracePath, listTraces, resolveBaselinePath, resolveRunDir, saveTrace } from '../src/core/storage.js';
 import { TRACE_SCHEMA_VERSION, type AgentTrace } from '../src/core/types.js';
 
 async function tempDir() {
@@ -109,6 +109,61 @@ describe('listTraces', () => {
   it('throws for a missing dir', async () => {
     const dir = join(tmpdir(), `agentrec-storage-missing-${process.pid}`);
     await expect(listTraces(dir)).rejects.toThrow();
+  });
+});
+
+describe('resolveBaselinePath', () => {
+  async function withBaselineDir(run: (dir: string) => Promise<void>) {
+    const dir = await mkdtemp(join(tmpdir(), 'agentrec-resolve-baseline-'));
+    try {
+      await run(dir);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }
+
+  it('resolves a name inside the baseline directory', async () => {
+    await withBaselineDir(async (dir) => {
+      await writeFile(join(dir, 'happy-path.json'), '{}');
+      expect(await resolveBaselinePath('happy-path', dir)).toBe(join(dir, 'happy-path.json'));
+    });
+  });
+
+  it('prefers an existing file over a baseline with the same name', async () => {
+    await withBaselineDir(async (dir) => {
+      await writeFile(join(dir, 'package.json.json'), '{}');
+      expect(await resolveBaselinePath('package.json', dir)).toBe('package.json');
+    });
+  });
+
+  it('passes on errors other than a missing file', async () => {
+    await expect(resolveBaselinePath('bad\0name')).rejects.toMatchObject({ code: 'ERR_INVALID_ARG_VALUE' });
+  });
+
+  it('reports a path below a file as not found', async () => {
+    await withBaselineDir(async (dir) => {
+      await expect(resolveBaselinePath('package.json/foo', dir)).rejects.toThrow(
+        'Baseline "package.json/foo" not found: no trace file at package.json/foo.',
+      );
+    });
+  });
+
+  it.each(['../other', './other', 'team/other'])('never swaps the path %s for a file below the baseline directory', async (path) => {
+    await withBaselineDir(async (root) => {
+      const dir = join(root, 'baselines');
+      await mkdir(join(dir, 'team'), { recursive: true });
+      await writeFile(join(dir, `${path}.json`), '{}');
+
+      await expect(resolveBaselinePath(path, dir)).rejects.toThrow(`Baseline "${path}" not found: no trace file at ${path}.`);
+    });
+  });
+
+  it('names both places it looked when nothing matches', async () => {
+    await withBaselineDir(async (dir) => {
+      await expect(resolveBaselinePath('missing', dir)).rejects.toThrow(
+        `Baseline "missing" not found: no trace file at missing or ${join(dir, 'missing.json')}.`,
+      );
+    });
   });
 });
 
