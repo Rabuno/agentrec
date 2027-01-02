@@ -139,6 +139,10 @@ export class McpProxy {
     createMcpInterceptor(stdoutInterceptorStream, (msg) => this.recordAnswer(msg));
   }
 
+  releaseClientInput(): void {
+    this.clientStdin.destroy();
+  }
+
   private recordCall(msg: McpJsonRpcMessage): void {
     if (msg && msg.method === 'tools/call') {
       const id = msg.id;

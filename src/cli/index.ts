@@ -364,6 +364,8 @@ program
       await recorder.failRun(error);
       console.error(`MCP server failed: ${error instanceof Error ? error.message : String(error)}`);
       process.exitCode = 1;
+    } finally {
+      proxy.releaseClientInput();
     }
   });
 try {
